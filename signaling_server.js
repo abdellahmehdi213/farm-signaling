@@ -106,7 +106,19 @@ wss.on('connection', (ws) => {
                         if (cam && cam.ws.readyState === WebSocket.OPEN) {
                             cam.ws.send(JSON.stringify({ action: 'request_stream', senderId: 'viewer' }));
                         } else {
-                            ws.send(JSON.stringify({ action: 'error', message: 'Camera currently offline' }));
+                            // Fallback: check clients map in case an older socket closed during reconnect
+                            let fallbackCam = null;
+                            for (const [cws, info] of clients.entries()) {
+                                if (info.cameraId === client.cameraId && info.role === 'camera' && cws.readyState === WebSocket.OPEN) {
+                                    fallbackCam = cws;
+                                    break;
+                                }
+                            }
+                            if (fallbackCam) {
+                                fallbackCam.send(JSON.stringify({ action: 'request_stream', senderId: 'viewer' }));
+                            } else {
+                                ws.send(JSON.stringify({ action: 'error', message: 'Camera currently offline' }));
+                            }
                         }
                     }
                     break;
@@ -179,7 +191,10 @@ wss.on('connection', (ws) => {
         if (client) {
             console.log(`[-] Client disconnected: ${client.role} for camera ${client.cameraId}`);
             if (client.role === 'camera') {
-                cameras.delete(client.cameraId);
+                const current = cameras.get(client.cameraId);
+                if (current && current.ws === ws) {
+                    cameras.delete(client.cameraId);
+                }
             }
             clients.delete(ws);
         }
